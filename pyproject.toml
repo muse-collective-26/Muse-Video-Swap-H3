@@ -1,0 +1,13 @@
+[project]
+name = "muse-video-swap"
+description = "Swap a person (and the location) in a short video clip with MiniMax H3, keeping the camera, every movement and the original sound. Live preview on the node, so you can cancel a run that isn't working. Uses only ComfyUI's own H3 nodes."
+version = "1.0.0"
+license = { file = "LICENSE" }
+
+[project.urls]
+Repository = "https://github.com/muse-collective-26/Muse-Video-Swap-H3"
+
+[tool.comfy]
+PublisherId = "muse-collective"
+DisplayName = "Muse Video Swap (H3)"
+Icon = ""
