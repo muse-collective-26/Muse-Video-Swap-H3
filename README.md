@@ -25,7 +25,13 @@ and it makes the same clip again with the new person doing exactly the same move
 
 ## Install
 
-**Easiest:** open the example workflow (below) in ComfyUI, then **Manager → Install Missing Custom Nodes**, and restart ComfyUI.
+**Easiest (ComfyUI Manager):** **Manager → Install via Git URL**, paste
+
+```
+https://github.com/muse-collective-26/Muse-Video-Swap-H3
+```
+
+and restart ComfyUI. Then open the example workflow (below).
 
 **Or by hand:**
 
