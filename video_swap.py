@@ -1,12 +1,3 @@
-"""[2026-11-10] Muse Video Swap (H3) - free community node by Muse Collective.
-
-Swap a person (and/or the location) in a short clip with MiniMax H3, keeping the camera and every movement.
-Same method as Andy's proven Video Edit TEST runs (2026-11-10), cleaned up and standing on its own (no Muse Director
-needed): the clip goes to H3 as reference video <Video 1> (with its sound), the pictures as <Picture 1>, <Picture 2>...,
-the prompt says what to replace, and the whole window is made new. The original sound is kept (or made new).
-
-Own code. Uses only ComfyUI's own H3 nodes (comfy_extras.nodes_minimax_h3) - no other custom nodes.
-"""
 import base64
 import io
 import logging
@@ -45,7 +36,6 @@ N/A"""
 
 
 def _run(node_class, **kwargs):
-    """Run one of ComfyUI's own nodes from code and return its outputs as a tuple."""
     if hasattr(node_class, "execute"):
         out = node_class.execute(**kwargs)
     else:
@@ -60,7 +50,6 @@ def _run(node_class, **kwargs):
 
 
 def _size(w, h, megapixels):
-    """An H3 canvas with the clip's shape, about `megapixels`, sides in steps of 32."""
     scale = (megapixels * 1_000_000 / (w * h)) ** 0.5
     return max(256, int(round(w * scale / 32)) * 32), max(256, int(round(h * scale / 32)) * 32)
 
@@ -71,7 +60,6 @@ def _resize(frames, w, h):
 
 
 def _fit_audio(waveform, n):
-    """[.., C, N] waveform cut or padded with silence to n samples."""
     if waveform.shape[-1] >= n:
         return waveform[..., :n]
     return torch.cat([waveform, torch.zeros(*waveform.shape[:-1], n - waveform.shape[-1])], -1)
@@ -89,9 +77,7 @@ def _resample(waveform, rate_from, rate_to):
         return torch.nn.functional.interpolate(flat, size=n, mode="linear", align_corners=False).reshape(*waveform.shape[:-1], n)
 
 
-# ---- live preview (own code): a small moving clip of H3's current guess, sent to this node each step
 def _video_part(x0, latent_shapes):
-    """H3 samples video + sound packed together; take the video part back out as [B, C, T, H, W]."""
     if hasattr(x0, "tensors"):
         x0 = x0.tensors[0]
     if x0.ndim == 5:
@@ -107,12 +93,11 @@ def _video_part(x0, latent_shapes):
 
 
 def _preview_webp(video, latent_format, max_frames=48, max_side=320):
-    """Colour each latent frame with the model's own rough latent->RGB table; return an animated WebP (base64)."""
     factors = getattr(latent_format, "latent_rgb_factors", None)
     if video is None or factors is None:
         return None
-    v = video[0].float()                                   # [C, T, H, W]
-    table = torch.tensor(factors, dtype=v.dtype, device=v.device)    # [C, 3]
+    v = video[0].float()
+    table = torch.tensor(factors, dtype=v.dtype, device=v.device)
     if table.shape[0] != v.shape[0]:
         return None
     bias = getattr(latent_format, "latent_rgb_factors_bias", None)
@@ -124,9 +109,8 @@ def _preview_webp(video, latent_format, max_frames=48, max_side=320):
     frames = []
     for f in rgb:
         im = Image.fromarray(f)
-        k = max_side / max(im.size)   # latents are tiny (1/32 size): scale up to a viewable size
+        k = max_side / max(im.size)
         frames.append(im.resize((max(1, round(im.width * k)), max(1, round(im.height * k))), Image.BILINEAR))
-    # play at real speed: T latent frames hold (T-2)//5*17+5 video frames
     seconds = max(1, (v.shape[1] - 2) // 5 * 17 + 5) / FPS
     buf = io.BytesIO()
     frames[0].save(buf, format="WEBP", save_all=True, append_images=frames[1:],
@@ -135,7 +119,6 @@ def _preview_webp(video, latent_format, max_frames=48, max_side=320):
 
 
 class _LivePreview:
-    """Sampling wrapper: after each step, send a preview clip to the node. Never touches the result."""
 
     def __init__(self, node_id):
         self.node_id = str(node_id)
@@ -146,8 +129,6 @@ class _LivePreview:
             latent_format = executor.class_obj.model_patcher.model.latent_format
         except Exception:
             return executor(noise, latent_image, sampler, sigmas, denoise_mask, callback, disable_pbar, seed, latent_shapes=latent_shapes)
-        # ComfyUI's own preview can't read H3's packed latent; switch just that part of its callback off (its progress
-        # bar keeps working) so it doesn't draw a broken picture over the node.
         try:
             names = callback.__code__.co_freevars
             if "previewer" in names:
@@ -226,14 +207,13 @@ class MuseVideoSwap:
         if missing:
             raise RuntimeError(f"Your ComfyUI is too old for MiniMax H3 (missing {', '.join(missing)}). Update ComfyUI.")
 
-        # ---- the clip at 24 fps, H3 length (17k+5 frames), resized to the H3 canvas
         comps = video.get_components()
         images, fps = comps.images, float(comps.frame_rate)
         src_n = int(images.shape[0])
         if start_seconds * fps >= src_n:
             raise ValueError(f"start_seconds is {start_seconds:.1f}, but the clip is only {src_n / fps:.1f} s long.")
         available = (src_n - start_seconds * fps) / fps
-        want = int(round(min(length_seconds, available) * FPS))   # a 7.29 s clip = 175 frames, as in the tests
+        want = int(round(min(length_seconds, available) * FPS))
         n = (want - 5) // 17 * 17 + 5
         if n < 22:
             raise ValueError("That part of the clip is too short: H3 needs about 1 second or more.")
@@ -245,7 +225,6 @@ class MuseVideoSwap:
         del frames
         length = n / FPS
 
-        # ---- the clip's sound for this window (or none)
         waveform, sr = None, None
         if comps.audio is not None:
             sr = int(comps.audio["sample_rate"])
@@ -254,7 +233,6 @@ class MuseVideoSwap:
             w = w if w.dim() == 3 else w.unsqueeze(0)
             waveform = _fit_audio(w[..., a0:].float().cpu(), int(round(length * sr)))
 
-        # ---- the prompt + pictures + the clip as <Video 1>, through H3's own Reference node
         pictures = [p[:1] for p in (picture_1, picture_2, picture_3) if p is not None]
         refs = {f"ref_image_{i}": p for i, p in enumerate(pictures)}
         f = {"full": 1.0, "half": 0.5, "quarter": 0.25}[source_video_size]
@@ -266,7 +244,6 @@ class MuseVideoSwap:
                                ref_videos={"ref_video_0": src}, ref_video_audios=video_audio)[:2]
         del src
 
-        # ---- latents: the clip's picture (all of it gets remade) + its sound (kept, or remade)
         video_latent = vae.encode(resized)
         empty_audio = empty["samples"][1] if isinstance(empty["samples"], (tuple, list)) else empty["samples"].unbind()[1]
         t40 = int(empty_audio.shape[-1])
@@ -279,7 +256,6 @@ class MuseVideoSwap:
         audio_mask = torch.ones_like(z) if (sound == "make new sound" or waveform is None) else torch.zeros_like(z)
         latent = {"samples": NestedTensor((video_latent.float(), z.float())), "noise_mask": NestedTensor((video_mask, audio_mask))}
 
-        # ---- sample
         work = model.clone()
         if unique_id:
             work.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.OUTER_SAMPLE, "muse_video_swap_preview",
@@ -295,7 +271,6 @@ class MuseVideoSwap:
         guider = latent = work = None
         mm.soft_empty_cache()
 
-        # ---- decode
         out = _run(NCM["VAEDecode"], samples=sampled, vae=vae)[0]
         swapped = out.reshape(-1, *out.shape[-3:])[:n].cpu().clamp(0, 1).float()
         del out

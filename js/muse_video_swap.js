@@ -1,5 +1,3 @@
-// [2026-11-10] Muse Video Swap (H3): live preview box on the node, so you can cancel a run that isn't working.
-// Fixed height (no measuring, so the node can't grow by itself) and not saved in the workflow.
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 
